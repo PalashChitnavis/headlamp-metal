@@ -1,0 +1,338 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# Metal3 Demo BareMetalHost Objects
+# Covers all provisioning states and power combinations for demonstration
+#
+# State matrix:
+#   host-provisioned         → provisioned    + powered on
+#   host-available           → available      + powered off
+#   host-inspecting          → inspecting     + powered on
+#   host-provisioning        → provisioning   + powered on
+#   host-deprovisioning      → deprovisioning + powered on
+#   host-registration-error  → registration error
+#   host-inspection-error    → inspection error
+#   host-available-with-hw   → available + full hardware data
+#
+# NOTE: These are mock objects with no real BMC behind them.
+# The Metal3 operator is NOT required — these are plain CRD objects
+# used purely to demonstrate the plugin UI.
+#
+# Prerequisites: Metal3 CRDs must be installed (BMO install or CRD-only):
+#   kubectl apply -k github.com/metal3-io/baremetal-operator/config/crd
+#
+# Apply:  kubectl apply -f demo-hosts.yaml
+# Delete: kubectl delete -f demo-hosts.yaml
+# ═══════════════════════════════════════════════════════════════════════════
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+
+---
+# ── 1. Provisioned + Powered On ───────────────────────────────────────────
+# Normal healthy host. OS installed, running, part of a cluster.
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: host-provisioned
+  namespace: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+  annotations:
+    baremetalhost.metal3.io/status: |
+      {
+        "errorCount": 0,
+        "errorMessage": "",
+        "hardwareProfile": "dell-r740",
+        "operationalStatus": "OK",
+        "poweredOn": true,
+        "provisioning": {
+          "state": "provisioned",
+          "bootMode": "UEFI",
+          "image": { "url": "http://images.example.com/ubuntu-22.04.qcow2" }
+        },
+        "hardware": {
+          "cpu": { "count": 32, "model": "Intel Xeon Gold 6248R", "arch": "x86_64", "clockMegahertz": 3000 },
+          "ramMebibytes": 65536,
+          "systemVendor": { "manufacturer": "Dell Inc.", "productName": "PowerEdge R740" },
+          "nics": [
+            { "name": "eth0", "mac": "aa:bb:cc:dd:ee:01", "ip": "192.168.1.101", "speedGbps": 25 },
+            { "name": "eth1", "mac": "aa:bb:cc:dd:ee:02", "ip": "192.168.1.102", "speedGbps": 25 }
+          ],
+          "storage": [
+            { "name": "/dev/sda", "sizeBytes": 960197124096, "rotational": false, "vendor": "Samsung", "model": "MZ7LH960" },
+            { "name": "/dev/sdb", "sizeBytes": 960197124096, "rotational": false, "vendor": "Samsung", "model": "MZ7LH960" }
+          ]
+        }
+      }
+spec:
+  bmc:
+    address: ipmi://192.168.0.101:623
+    credentialsName: host-provisioned-bmc-secret
+  bootMACAddress: "aa:bb:cc:dd:ee:01"
+  hardwareProfile: "dell-r740"
+  online: true
+  consumerRef:
+    apiVersion: machine.openshift.io/v1beta1
+    kind: Machine
+    name: worker-node-0
+    namespace: metal3
+
+---
+# ── 2. Available + Powered Off ────────────────────────────────────────────
+# Host has been inspected and is ready to be provisioned. Not in use yet.
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: host-available
+  namespace: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+  annotations:
+    baremetalhost.metal3.io/status: |
+      {
+        "errorCount": 0,
+        "errorMessage": "",
+        "hardwareProfile": "hp-dl380",
+        "operationalStatus": "OK",
+        "poweredOn": false,
+        "provisioning": {
+          "state": "available",
+          "bootMode": "legacy",
+          "image": { "url": "" }
+        },
+        "hardware": {
+          "cpu": { "count": 16, "model": "Intel Xeon Silver 4216", "arch": "x86_64", "clockMegahertz": 2100 },
+          "ramMebibytes": 32768,
+          "systemVendor": { "manufacturer": "HP", "productName": "ProLiant DL380 Gen10" },
+          "nics": [
+            { "name": "eth0", "mac": "bb:cc:dd:ee:ff:01", "ip": "", "speedGbps": 10 }
+          ],
+          "storage": [
+            { "name": "/dev/sda", "sizeBytes": 480103981056, "rotational": false, "vendor": "Micron", "model": "5300 MTFD" }
+          ]
+        }
+      }
+spec:
+  bmc:
+    address: redfish://192.168.0.102/redfish/v1/Systems/1
+    credentialsName: host-available-bmc-secret
+  bootMACAddress: "bb:cc:dd:ee:ff:01"
+  hardwareProfile: "hp-dl380"
+  online: false
+
+---
+# ── 3. Inspecting + Powered On ────────────────────────────────────────────
+# Host just registered. Metal3 is currently discovering its hardware.
+# No hardware data yet — still being collected via Ironic.
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: host-inspecting
+  namespace: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+  annotations:
+    baremetalhost.metal3.io/status: |
+      {
+        "errorCount": 0,
+        "errorMessage": "",
+        "hardwareProfile": "",
+        "operationalStatus": "OK",
+        "poweredOn": true,
+        "provisioning": {
+          "state": "inspecting",
+          "bootMode": "",
+          "image": { "url": "" }
+        }
+      }
+spec:
+  bmc:
+    address: ipmi://192.168.0.103:623
+    credentialsName: host-inspecting-bmc-secret
+  bootMACAddress: "cc:dd:ee:ff:00:01"
+  online: true
+
+---
+# ── 4. Provisioning ───────────────────────────────────────────────────────
+# OS installation in progress. Image is being written to disk via Ironic.
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: host-provisioning
+  namespace: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+  annotations:
+    baremetalhost.metal3.io/status: |
+      {
+        "errorCount": 0,
+        "errorMessage": "",
+        "hardwareProfile": "dell-r640",
+        "operationalStatus": "OK",
+        "poweredOn": true,
+        "provisioning": {
+          "state": "provisioning",
+          "bootMode": "UEFI",
+          "image": { "url": "http://images.example.com/centos-9.qcow2" }
+        },
+        "hardware": {
+          "cpu": { "count": 24, "model": "Intel Xeon Gold 5220R", "arch": "x86_64", "clockMegahertz": 2200 },
+          "ramMebibytes": 49152,
+          "systemVendor": { "manufacturer": "Dell Inc.", "productName": "PowerEdge R640" },
+          "nics": [
+            { "name": "eth0", "mac": "dd:ee:ff:00:01:01", "ip": "192.168.1.104", "speedGbps": 25 }
+          ],
+          "storage": [
+            { "name": "/dev/nvme0n1", "sizeBytes": 1920383410176, "rotational": false, "vendor": "Intel", "model": "P4610" }
+          ]
+        }
+      }
+spec:
+  bmc:
+    address: redfish://192.168.0.104/redfish/v1/Systems/1
+    credentialsName: host-provisioning-bmc-secret
+  bootMACAddress: "dd:ee:ff:00:01:01"
+  hardwareProfile: "dell-r640"
+  online: true
+  image:
+    url: "http://images.example.com/centos-9.qcow2"
+    checksum: "abc123def456"
+
+---
+# ── 5. Deprovisioning ─────────────────────────────────────────────────────
+# OS being wiped. Host being returned to available pool.
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: host-deprovisioning
+  namespace: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+  annotations:
+    baremetalhost.metal3.io/status: |
+      {
+        "errorCount": 0,
+        "errorMessage": "",
+        "hardwareProfile": "dell-r740",
+        "operationalStatus": "OK",
+        "poweredOn": true,
+        "provisioning": {
+          "state": "deprovisioning",
+          "bootMode": "UEFI",
+          "image": { "url": "" }
+        },
+        "hardware": {
+          "cpu": { "count": 32, "model": "Intel Xeon Gold 6248R", "arch": "x86_64", "clockMegahertz": 3000 },
+          "ramMebibytes": 65536,
+          "systemVendor": { "manufacturer": "Dell Inc.", "productName": "PowerEdge R740" },
+          "nics": [
+            { "name": "eth0", "mac": "ee:ff:00:01:02:01", "ip": "192.168.1.105", "speedGbps": 25 }
+          ],
+          "storage": [
+            { "name": "/dev/sda", "sizeBytes": 960197124096, "rotational": false, "vendor": "Samsung", "model": "MZ7LH960" }
+          ]
+        }
+      }
+spec:
+  bmc:
+    address: ipmi://192.168.0.105:623
+    credentialsName: host-deprovisioning-bmc-secret
+  bootMACAddress: "ee:ff:00:01:02:01"
+  hardwareProfile: "dell-r740"
+  online: false
+
+---
+# ── 6. Registration Error ──────────────────────────────────────────────────
+# Metal3 could not reach the BMC. Wrong address or credentials.
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: host-registration-error
+  namespace: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+  annotations:
+    baremetalhost.metal3.io/status: |
+      {
+        "errorCount": 3,
+        "errorMessage": "failed to connect to BMC: connection refused (ipmi://192.168.0.199:623)",
+        "hardwareProfile": "",
+        "operationalStatus": "error",
+        "poweredOn": false,
+        "provisioning": {
+          "state": "registration error",
+          "bootMode": "",
+          "image": { "url": "" }
+        }
+      }
+spec:
+  bmc:
+    address: ipmi://192.168.0.199:623
+    credentialsName: host-registration-error-bmc-secret
+  bootMACAddress: "ff:00:01:02:03:01"
+  online: true
+
+---
+# ── 7. Inspection Error ───────────────────────────────────────────────────
+# BMC reachable but hardware inspection failed (e.g. ramdisk timeout).
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: host-inspection-error
+  namespace: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+  annotations:
+    baremetalhost.metal3.io/status: |
+      {
+        "errorCount": 1,
+        "errorMessage": "inspection failed: introspection timed out after 600s",
+        "hardwareProfile": "",
+        "operationalStatus": "error",
+        "poweredOn": false,
+        "provisioning": {
+          "state": "inspection error",
+          "bootMode": "",
+          "image": { "url": "" }
+        }
+      }
+spec:
+  bmc:
+    address: redfish://192.168.0.106/redfish/v1/Systems/1
+    credentialsName: host-inspection-error-bmc-secret
+  bootMACAddress: "00:01:02:03:04:01"
+  online: true
+
+---
+# ── 8. Registering (brand new host) ──────────────────────────────────────
+# Just created, Metal3 is validating BMC credentials for the first time.
+apiVersion: metal3.io/v1alpha1
+kind: BareMetalHost
+metadata:
+  name: host-registering
+  namespace: metal3
+  labels:
+    demo: headlamp-metal3-plugin
+  annotations:
+    baremetalhost.metal3.io/status: |
+      {
+        "errorCount": 0,
+        "errorMessage": "",
+        "hardwareProfile": "",
+        "operationalStatus": "OK",
+        "poweredOn": false,
+        "provisioning": {
+          "state": "registering",
+          "bootMode": "",
+          "image": { "url": "" }
+        }
+      }
+spec:
+  bmc:
+    address: ipmi://192.168.0.107:623
+    credentialsName: host-registering-bmc-secret
+  bootMACAddress: "01:02:03:04:05:01"
+  online: false
